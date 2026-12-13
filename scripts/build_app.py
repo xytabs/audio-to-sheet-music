@@ -16,4 +16,5 @@ img=zoom(np.repeat(M,ROWPX,axis=0),(1,int(round(len(y)/SR*PXS))/M.shape[1]),orde
 plt.imsave(os.path.join(appdir,'spec.png'),img,cmap='magma',vmin=0,vmax=1)
 shutil.copy(audio,os.path.join(appdir,'stem.mp3'))
 for f in ('index.html','serve.py'): shutil.copy(os.path.join(here,'..','app',f),os.path.join(appdir,f))
+json.dump({'scripts':here,'python':sys.executable},open(os.path.join(appdir,'demo_cfg.json'),'w'))   # lets the page's 'Export demo video' button find make_demo.py
 os.makedirs(os.path.join(appdir,'backups'),exist_ok=True); print('app ready in',appdir)

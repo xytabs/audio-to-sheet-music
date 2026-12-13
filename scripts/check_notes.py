@@ -79,7 +79,7 @@ def check(notes,OPEN,maxf,key,verbose=True):
         # ---- speed / repeats ----
         if i>0:
             dt=n['t']-notes[i-1]['t']
-            if dt<0.1 and P[i]==P[i-1]: add(i,'double detection?',f'same pitch {dt*1000:.0f} ms after the previous note: probably one pluck (or a tremolo).')
+            if P[i]==P[i-1] and (dt<0.1 or ((notes[i-1].get('dur') or 0.25)<=0.12 and dt<=(notes[i-1].get('dur') or 0.25)+0.03)): add(i,'double detection?',f'same pitch {dt*1000:.0f} ms after the previous note: probably one pluck (or a tremolo).')
     # ---- hand reach on the best fingering ----
     fing=min_travel_fingering(P,OPEN,maxf)
     for i in range(1,len(notes)):
@@ -94,7 +94,7 @@ def check(notes,OPEN,maxf,key,verbose=True):
     return flags,fing
 if __name__=='__main__':
     ap=argparse.ArgumentParser(); ap.add_argument('notes'); ap.add_argument('--open'); ap.add_argument('--maxfret',type=int); ap.add_argument('--key',default='auto')
-    ap.add_argument('--section',type=float,nargs=2); ap.add_argument('--json'); a=ap.parse_args()
+    ap.add_argument('--section',type=float,nargs=2); ap.add_argument('--json'); ap.add_argument('--wav',help='mono.wav for the audio guards (default: mono.wav next to NOTES_JSON)'); ap.add_argument('--floor',type=int,help='stem floor (default 51 for guitar, 0 otherwise)'); a=ap.parse_args()
     d=json.load(open(a.notes)); inst=d.get('instrument',{})
     OPEN=[int(x) for x in a.open.split(',')] if a.open else inst.get('open',[55,62,69,76]); maxf=a.maxfret or inst.get('maxfret',17)
     notes=d['notes']
@@ -110,6 +110,14 @@ if __name__=='__main__':
     for p in rc.proposals(notes):
         flags.append(dict(i=p['i'],t=p['t'],pitch=p['pitch'],name=p['name'],kind='repeat disagrees',fix=[p['suggest_name']],
             msg=f"{p['name']} differs from {p['votes_for_suggestion']} repeat(s) of the same figure that say {p['suggest_name']} ({p['confidence']})"+(' - also one of the estimators\' alternatives' if p['in_alts'] else '')))
+    wav=a.wav or os.path.join(os.path.dirname(os.path.abspath(a.notes)),'mono.wav')
+    if os.path.exists(wav):
+        import guards, merge_doubles
+        xw,srw=merge_doubles.load_wav(wav); fl=a.floor if a.floor is not None else (51 if min(OPEN)<=45 else 0)
+        for g in guards.evaluate(sorted(d['notes'],key=lambda n:n['t']),xw,srw,fl,cents=d.get('tuning_cents',0),lo=min(OPEN),hi=max(OPEN)+maxf):
+            if a.section and not (a.section[0]<=g['t']<a.section[1]): continue
+            flags.append(dict(i=g['i'],t=g['t'],pitch=0,name=g['name'],kind='guard '+g['action'],fix=([g['fix']] if g.get('fix') else None),msg=g['why']+('' if g.get('fix') else '. Not a replacement pitch: listen at this time.')))
+    else: print(f'(no {wav}: audio guards skipped)')
     flags.sort(key=lambda f:(f['t'],f['kind']))
     kinds={}
     for f in flags: kinds.setdefault(f['kind'],[]).append(f)

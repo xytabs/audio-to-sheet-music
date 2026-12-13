@@ -26,7 +26,7 @@ td.n{font-variant-numeric:tabular-nums}tr{cursor:pointer}tr:hover td,tr.sel td{b
 .help{margin:6px 16px 22px;color:var(--mute);font-size:13px;max-width:120ch}kbd{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
 </style></head><body>
 <h1>Lead guitar – note corrector</h1>
-<p class="sub">Notes figured out from <code>…lrg_mt_0_lead-guitar.mp3</code> (audio only). Green = all three estimators agreed (about 97% right on test audio). Amber = best guess (about half right, check these). Blue = you confirmed or corrected the pitch. Edits autosave to <code>notes.json</code>.</p>
+<p class="sub">Notes figured out from the audio alone (<a href="../">all projects</a>). Green = all three estimators agreed (about 97% right on test audio). Amber = best guess (about half right, check these). Blue = you confirmed or corrected the pitch. Edits autosave to <code>notes.json</code>.</p>
 
 <div class="bar">
   <button id="bPlay" class="primary">▶ Play</button><span id="time">0.00 / 0.00 s</span>
@@ -45,22 +45,33 @@ td.n{font-variant-numeric:tabular-nums}tr{cursor:pointer}tr:hover td,tr.sel td{b
   <span><i class="dot" style="background:var(--A)"></i>A – 3 estimators agree</span>
   <span><i class="dot" style="background:var(--B)"></i>B? – guess</span>
   <span><i class="dot" style="background:var(--chk)"></i>pitch confirmed by you</span>
-  <span><i class="dot" style="background:var(--bad)"></i>outside E major</span>
+  <span><i class="dot" style="background:var(--bad)"></i>outside <span class="kn">the key</span></span>
   <span>Bright horizontal streaks in the picture are real partials: a note's own pitch line should light up where its box starts.</span>
 </div>
 
 <div class="bar" id="sel"></div>
 <div class="bar">
-  <label>show <select id="filter"><option value="all">all notes</option><option value="todo" selected>not yet confirmed (B? first)</option><option value="B">only B? guesses</option><option value="oo">only outside E major</option></select></label>
+  <label>show <select id="filter"><option value="all">all notes</option><option value="todo" selected>not yet confirmed (B? first)</option><option value="B">only B? guesses</option><option value="oo">only outside the key</option></select></label>
+  <label>key <select id="keySel"></select> <span id="keyHow" style="font-size:12px"></span></label>
   <button id="bUndo">Undo</button><button id="bRedo">Redo</button><button id="bConfA">confirm all green</button><button id="bReset">reset to automatic</button>
   <span style="flex:1"></span><button id="bDl" class="primary">Download notes.json</button><button id="bTxt">Download text list</button>
 </div>
+<div class="bar" id="demoBar">
+  <b>Export demo video</b>
+  <label>from <input id="dT0" type="number" step="0.5" min="0" style="width:72px"> s</label><label>to <input id="dT1" type="number" step="0.5" min="0" style="width:72px"> s</label>
+  <label>capo <input id="dCapo" type="number" min="0" max="12" value="0" style="width:56px"></label>
+  <label><input id="dStem" type="checkbox" checked> real recording in the left ear</label>
+  <label>shape <select id="dFmt"><option value="landscape">landscape 1280×720</option><option value="shorts">vertical 1080×1920 (Shorts)</option></select></label>
+  <label><input id="dEnd" type="checkbox" checked> outro</label>
+  <button id="bDemo" class="primary">Render demo.mp4</button><span id="demoMsg" style="color:var(--mute)"></span>
+</div>
+<div id="demoOut" style="margin:0 16px 10px"></div>
 <table><thead><tr><th>#</th><th>time</th><th>note</th><th>state</th><th>alternatives</th></tr></thead><tbody id="tb"></tbody></table>
-<p class="help"><b>Mouse:</b> click a note to select it, drag to move it in time and pitch; click empty space to move the playhead; double-click empty space to add a note. <b>Keys:</b> <kbd>Space</kbd> play/pause · <kbd>↑</kbd>/<kbd>↓</kbd> semitone · <kbd>Shift</kbd>+<kbd>↑↓</kbd> octave · <kbd>←</kbd>/<kbd>→</kbd> nudge 5 ms (<kbd>Shift</kbd> 25 ms) · <kbd>Enter</kbd> confirm pitch and go to the next unconfirmed · <kbd>Del</kbd> delete · <kbd>[</kbd> <kbd>]</kbd> previous/next note · <kbd>P</kbd> hear the selected note with its stem · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo. Notes can't go below the instrument's lowest note (the red band; G3 on a mandolin); the panel lists where each note can be played (string, fret). Moving a note in time does <i>not</i> mark its pitch as confirmed.</p>
+<p class="help"><b>Mouse:</b> click a note to select it, drag to move it in time and pitch; click empty space to move the playhead; double-click empty space to add a note. <b>Keys:</b> <kbd>Space</kbd> play/pause · <kbd>↑</kbd>/<kbd>↓</kbd> semitone · <kbd>Shift</kbd>+<kbd>↑↓</kbd> octave · <kbd>←</kbd>/<kbd>→</kbd> nudge 5 ms (<kbd>Shift</kbd> 25 ms) · <kbd>Enter</kbd> confirm pitch and go to the next unconfirmed · <kbd>Del</kbd> delete · <kbd>[</kbd> <kbd>]</kbd> previous/next note · <kbd>P</kbd> hear the selected note with its stem · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo. Notes can't go below the instrument's lowest note (the red band); the panel lists where each note can be played (string, fret). Moving a note in time does <i>not</i> mark its pitch as confirmed.</p>
 
 <script>
 const $=id=>document.getElementById(id);
-const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],INKEY=new Set([4,6,8,9,11,1,3]);
+const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];let INKEY=new Set([4,6,8,9,11,1,3]);const SCALE=[0,2,4,5,7,9,11],MINSC=[0,2,3,5,7,8,10];let TONIC=4;
 const pn=p=>NAMES[((p%12)+12)%12]+(Math.floor(p/12)-1);
 const PXS=100,ROWPX=12,RULER=22;let MLO=55,STR=[['G',55],['D',62],['A',69],['E',76]],MAXF=17;   // default mandolin G3 D4 A4 E5; overridden by notes.json 'instrument'
 const positions=p=>STR.filter(([s,o])=>p>=o&&p-o<=MAXF).map(([s,o])=>s+' string, fret '+(p-o));
@@ -71,13 +82,15 @@ let LO=45,HI=95,H=0;
 const X=t=>t*PXS*zoom,T=x=>x/(PXS*zoom),Y=p=>RULER+(HI-p)*ROWPX;
 const colOf=n=>n.checked?'#60a5fa':(n.tier==='A'?'#34d399':'#fbbf24');
 const ooKey=n=>!INKEY.has(n.pitch%12);
+const wOf=n=>Math.max(8,X(n.len?n.len:Math.min(n.dur||0.25,0.4)));
+const isStub=n=>(n.dur||0.25)<=0.12&&notes.some(m=>m!==n&&m.pitch===n.pitch&&m.t>n.t&&m.t-n.t<=(n.dur||0.25)+0.03);   // short note running straight into the same pitch: usually the pluck's attack detected twice
 
 // ---------- persistence / history ----------
 const snap=()=>JSON.stringify(notes);
 function pushHist(){hist.push(snap());if(hist.length>200)hist.shift();redo=[];}
 function setStatus(s){$('status').textContent=s}
 function save(){clearTimeout(saveT);setStatus('saving…');saveT=setTimeout(async()=>{
-  try{const r=await fetch('/api/notes',{method:'POST',body:JSON.stringify({...D,notes:notes})});setStatus(r.ok?'saved '+new Date().toLocaleTimeString():'save failed ('+r.status+')')}
+  try{const r=await fetch('api/notes',{method:'POST',body:JSON.stringify({...D,notes:notes})});setStatus(r.ok?'saved '+new Date().toLocaleTimeString():'save failed ('+r.status+')')}
   catch(e){setStatus('save failed (is serve.py running?)')}
   try{localStorage.setItem('lead_fresh_notes',JSON.stringify(notes))}catch(e){}},400)}
 function changed(){notes.sort((a,b)=>a.t-b.t||a.pitch-b.pitch);selIdx();draw();renderTable();renderSel();save()}
@@ -89,25 +102,27 @@ function redoF(){if(!redo.length)return;hist.push(snap());notes=JSON.parse(redo.
 // ---------- drawing ----------
 function layout(){H=RULER+(HI-LO+1)*ROWPX;const W=Math.ceil((D.dur+0.5)*PXS*zoom);cv.width=W;cv.height=H;$('inner').style.width=W+'px';kc.width=46;kc.height=H;drawKeys()}
 function drawKeys(){kx.fillStyle='#0b0d12';kx.fillRect(0,0,46,H);kx.font='10px system-ui';kx.textBaseline='middle';
-  for(let p=HI;p>=LO;p--){const y=Y(p),inK=INKEY.has(p%12);kx.fillStyle=p%12===4?'#1c2a44':(inK?'#141922':'#0b0d12');kx.fillRect(0,y,46,ROWPX-1);
-    if(inK){kx.fillStyle=p%12===4?'#9fc2ff':'#7d889b';kx.fillText(pn(p),6,y+ROWPX/2)}}}
+  for(let p=HI;p>=LO;p--){const y=Y(p),inK=INKEY.has(p%12);kx.fillStyle=p%12===TONIC?'#1c2a44':(inK?'#141922':'#0b0d12');kx.fillRect(0,y,46,ROWPX-1);
+    if(inK){kx.fillStyle=p%12===TONIC?'#9fc2ff':'#7d889b';kx.fillText(pn(p),6,y+ROWPX/2)}}}
 function draw(){
   if(!D)return;const W=cv.width;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
   if(spec.complete)ctx.drawImage(spec,0,RULER,Math.round(D.dur*PXS*zoom),(HI-LO+1)*ROWPX);
-  for(let p=HI;p>=LO;p--){const y=Y(p);if(p%12===4){ctx.fillStyle='rgba(96,165,250,.10)';ctx.fillRect(0,y,W,ROWPX)}
+  for(let p=HI;p>=LO;p--){const y=Y(p);if(p%12===TONIC){ctx.fillStyle='rgba(96,165,250,.10)';ctx.fillRect(0,y,W,ROWPX)}
     ctx.fillStyle=INKEY.has(p%12)?'rgba(255,255,255,.05)':'rgba(0,0,0,.35)';ctx.fillRect(0,y+ROWPX-1,W,1)}
   if(LO<MLO){ctx.fillStyle='rgba(120,20,20,.45)';ctx.fillRect(0,Y(MLO-1),W,(MLO-LO)*ROWPX)}
   ctx.fillStyle='#10131a';ctx.fillRect(0,0,W,RULER);ctx.fillStyle='#8d97a8';ctx.font='11px system-ui';ctx.textBaseline='middle';
   for(let s=0;s<=D.dur;s++){const x=X(s);ctx.fillRect(x,RULER-6,1,6);ctx.fillText(s+'s',x+3,RULER/2-2);if(s>0){ctx.fillStyle='rgba(255,255,255,.07)';ctx.fillRect(x,RULER,1,H-RULER);ctx.fillStyle='#8d97a8'}}
-  notes.forEach((n,i)=>{const x=X(n.t),w=Math.max(8,X(Math.min(n.dur||0.25,0.4))),y=Y(n.pitch);
+  notes.forEach((n,i)=>{const x=X(n.t),w=wOf(n),y=Y(n.pitch);
     ctx.globalAlpha=.88;ctx.fillStyle=colOf(n);ctx.fillRect(x,y+1,w,ROWPX-3);ctx.globalAlpha=1;
     if(ooKey(n)){ctx.strokeStyle='#f87171';ctx.lineWidth=2;ctx.strokeRect(x,y+1,w,ROWPX-3)}
+    if(isStub(n)){ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;ctx.setLineDash([3,3]);ctx.strokeRect(x-1,y,w+2,ROWPX-1);ctx.setLineDash([])}
+    if(n.dup){ctx.strokeStyle=n.dup.kind==='likely'?'#e879f9':'#a78bfa';ctx.lineWidth=2;ctx.setLineDash([5,3]);ctx.strokeRect(x-2,y-1,w+4,ROWPX+1);ctx.setLineDash([])}   // octave twin: probably one pluck detected twice (near_duplicates.py)
     ctx.fillStyle='#fff';ctx.fillRect(x,y-2,2,ROWPX+3);                                     // onset line
-    if(i===sel){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(x-2,y-1,w+4,ROWPX+1)}
+    if(i===sel){ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(x-2,y-1,w+4,ROWPX+1);ctx.fillStyle='#fff';ctx.fillRect(x+w-2,y-1,4,ROWPX+1)}
     if(w>=22){ctx.fillStyle='#000';ctx.font='10px system-ui';ctx.fillText(pn(n.pitch),x+4,y+ROWPX/2)}});
   const px=X(au.currentTime);ctx.fillStyle='#fff';ctx.fillRect(px,0,2,H);
 }
-function hit(mx,my){for(let i=notes.length-1;i>=0;i--){const n=notes[i],x=X(n.t),w=Math.max(8,X(Math.min(n.dur||0.25,0.4))),y=Y(n.pitch);
+function hit(mx,my){for(let i=notes.length-1;i>=0;i--){const n=notes[i],x=X(n.t),w=wOf(n),y=Y(n.pitch);
   if(mx>=x-3&&mx<=x+w+3&&my>=y-1&&my<=y+ROWPX)return i}return -1}
 const rowAt=my=>Math.max(MLO,Math.min(HI,HI-Math.floor((my-RULER)/ROWPX)));
 
@@ -118,12 +133,14 @@ function initAudio(){if(AC)return;AC=new (window.AudioContext||window.webkitAudi
   srcNode.connect(gS).connect(pS).connect(AC.destination);gN.connect(pN).connect(AC.destination);applyMix()}
 function applyMix(){if(!AC)return;const m=$('mix').value,vs=+$('vStem').value,vn=+$('vNotes').value;
   gS.gain.value=(m==='notes')?0:vs;gN.gain.value=(m==='stem')?0:vn;pS.pan.value=m==='split'?-1:0;pN.pan.value=m==='split'?1:0}
-function tone(p,when,dur=0.7,vol=0.25){if(!AC)return;const f=440*Math.pow(2,(p-69+D.tuning_cents/100)/12);
-  const g=AC.createGain();g.gain.setValueAtTime(0,when);g.gain.linearRampToValueAtTime(vol,when+0.004);g.gain.exponentialRampToValueAtTime(0.0008,when+dur);g.connect(gN);
+function tone(p,when,dur=0.7,vol=0.25,len=0){if(!AC)return;const f=440*Math.pow(2,(p-69+D.tuning_cents/100)/12);
+  const g=AC.createGain();g.gain.setValueAtTime(0,when);g.gain.linearRampToValueAtTime(vol,when+0.004);g.gain.exponentialRampToValueAtTime(0.0008,when+dur);
+  if(len&&len<dur){const rl=AC.createGain();rl.gain.setValueAtTime(1,when+len);rl.gain.linearRampToValueAtTime(0,when+len+0.06);g.connect(rl);rl.connect(gN);dur=len+0.06}else g.connect(gN);   // damped by the player's hand at the end of the note
+ 
   [1,.55,.35,.2].forEach((a,k)=>{const o=AC.createOscillator(),og=AC.createGain();o.frequency.value=f*(k+1);og.gain.value=a/(1+0.6*k);o.connect(og).connect(g);o.start(when);o.stop(when+dur+0.05)})}
 function preview(p){initAudio();AC.resume();tone(p,AC.currentTime+0.01,0.6,0.35)}
 function sched(){if(!playing)return;const rate=au.playbackRate,now=au.currentTime,ahead=now+0.3*rate;
-  for(const n of notes){if(n.t>=lastSched&&n.t<ahead){tone(n.pitch,AC.currentTime+Math.max(0,(n.t-now)/rate),0.8)}}
+  for(const n of notes){if(n.t>=lastSched&&n.t<ahead){tone(n.pitch,AC.currentTime+Math.max(0,(n.t-now)/rate),0.8,0.25,n.len||0)}}
   lastSched=Math.max(lastSched,ahead);
   if($('loop').checked&&sel>=0){const n=notes[sel];if(now>n.t+0.9){seek(Math.max(0,n.t-0.6))}}}
 function seek(t){au.currentTime=Math.max(0,Math.min(D.dur,t));lastSched=au.currentTime;draw();updTime()}
@@ -141,15 +158,18 @@ let drag=null;
 cv.addEventListener('mousedown',e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
   if(my<RULER){seek(T(mx));return}
   const i=hit(mx,my);
+  if(i>=0&&mx>=X(notes[i].t)+wOf(notes[i])-6&&mx>X(notes[i].t)+10){selId=notes[i].id;sel=i;drag={i:i,id:notes[i].id,x0:mx,y0:my,resize:true,moved:false};draw();renderTable();renderSel();return}
   if(i>=0){selId=notes[i].id;sel=i;drag={i:i,id:notes[i].id,x0:mx,y0:my,t0:notes[i].t,p0:notes[i].pitch,moved:false};draw();renderTable();renderSel()}
   else{selId=null;sel=-1;seek(T(mx));renderTable();renderSel()}});
 window.addEventListener('mousemove',e=>{if(!drag)return;const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
   const n=notes.find(q=>q.id===drag.id);if(!n)return;
   if(!drag.moved&&Math.abs(mx-drag.x0)<3&&Math.abs(my-drag.y0)<3)return;
   if(!drag.moved){pushHist();drag.moved=true}
+  if(drag.resize){n.len=Math.max(0.03,Math.round((T(mx)-n.t)*1000)/1000);draw();return}
   n.t=Math.max(0,Math.round(T(mx-drag.x0)*1000+drag.t0*1000)/1000);
   const np=rowAt(my);if(np!==n.pitch){n.pitch=np;n.checked=true;n.src='human';preview(np)}
   n.tEdited=true;draw()});
+cv.addEventListener('mousemove',e=>{if(drag)return;const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,i=my<RULER?-1:hit(mx,my);cv.style.cursor=(i>=0&&mx>=X(notes[i].t)+wOf(notes[i])-6&&mx>X(notes[i].t)+10)?'col-resize':'crosshair'});
 window.addEventListener('mouseup',()=>{if(drag&&drag.moved){drag=null;changed()}else drag=null});
 cv.addEventListener('dblclick',e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;if(my<RULER||hit(mx,my)>=0)return;
   pushHist();const n={id:Date.now(),t:Math.round(T(mx)*1000)/1000,pitch:rowAt(my),dur:0.25,tier:'B',alts:[],checked:true,src:'human',added:true};notes.push(n);selId=n.id;preview(n.pitch);changed()});
@@ -176,10 +196,14 @@ document.addEventListener('keydown',e=>{if(['SELECT','INPUT'].includes(e.target.
   else if(k.toLowerCase()==='p'){playNote(sel)}});
 
 // ---------- panels ----------
+function clearLen(){if(sel<0)return;pushHist();delete notes[sel].len;changed()}
 function renderSel(){const el=$('sel');if(sel<0){el.innerHTML='<span style="color:var(--mute)">Select a note (click it, or press ] ) to correct it.</span>';return}
   const n=notes[sel];let h=`<b>${pn(n.pitch)}</b><span>at ${n.t.toFixed(3)} s</span><span class="badge ${n.checked?'C':n.tier}">${n.checked?'confirmed':(n.tier==='A'?'A – estimators agree':'B? – guess')}</span>`;
-  if(ooKey(n))h+='<span class="oo">outside E major – probably wrong</span>';
-  const ps=positions(n.pitch);h+=ps.length?`<span style="color:var(--mute)">mandolin: ${ps.join(' · ')}</span>`:'<span class="oo">not playable on a mandolin (G3–E5 strings, frets 0–'+MAXF+')</span>';
+  h+='<span style="color:var(--mute)">length: '+(n.len?n.len.toFixed(2)+' s':'natural ring')+' (drag the white edge of the note)</span>'+(n.len?' <button onclick="clearLen()">natural ring</button>':'');
+  if(isStub(n))h+='<span class="oo">short stub right before the same note: probably the same pluck detected twice – delete it unless it is a real repeat</span>';
+  if(n.dup)h+='<span class="oo" style="color:#e879f9">possible duplicate ('+n.dup.kind+'): '+n.dup.msg+'</span>';
+  if(ooKey(n))h+='<span class="oo">outside '+$('keySel').selectedOptions[0].text+' – probably wrong</span>';
+  const ps=positions(n.pitch);h+=ps.length?`<span style="color:var(--mute)">positions: ${ps.join(' · ')}</span>`:'<span class="oo">not playable on this instrument (lowest string note '+pn(MLO)+', frets 0–'+MAXF+')</span>';
   const alts=[...new Set([...(n.alts||[]),n.pitch+12,n.pitch-12,n.pitch+1,n.pitch-1,n.pitch+2,n.pitch-2])].filter(a=>a!==n.pitch&&a>=MLO&&a<=HI);
   h+='<span style="color:var(--mute)">try:</span>'+alts.map(a=>`<button class="alt" data-p="${a}">${pn(a)}</button>`).join('');
   h+=`<button id="bPl">▶ hear (P)</button><button id="bCf" class="primary">✓ confirm (Enter)</button><button id="bDel">delete</button>`;
@@ -197,12 +221,31 @@ $('zoom').oninput=()=>{const w=$('wrap'),c=T(w.scrollLeft+w.clientWidth/2);zoom=
 $('bConfA').onclick=()=>{pushHist();notes.forEach(n=>{if(n.tier==='A')n.checked=true});changed()};
 $('bReset').onclick=async()=>{if(!confirm('Throw away all your edits and go back to the automatic notes?'))return;pushHist();const r=await fetch('notes_auto.json');const a=await r.json();notes=a.notes;selId=null;sel=-1;changed()};
 function dl(name,txt,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;a.click()}
+async function saveNow(){clearTimeout(saveT);const r=await fetch('api/notes',{method:'POST',body:JSON.stringify({...D,notes:notes})});if(!r.ok)throw new Error('save failed ('+r.status+')');setStatus('saved '+new Date().toLocaleTimeString())}
+let demoPoll=null;
+async function pollDemo(){const j=await (await fetch('api/demo',{cache:'no-store'})).json(),m=$('demoMsg');
+  if(j.state==='running'){m.textContent='rendering… ('+Math.round(Date.now()/1000-j.started)+' s)';demoPoll=setTimeout(pollDemo,1500);return}
+  $('bDemo').disabled=false;
+  if(j.state==='done'){m.textContent='done';$('demoOut').innerHTML='<video controls src="'+j.file+'" style="max-width:100%;border:1px solid var(--line);border-radius:8px"></video><div><a href="'+j.file+'" download="demo.mp4">download demo.mp4</a></div>'}
+  else if(j.state==='error'){m.textContent='failed: '+j.log}}
+$('bDemo').onclick=async()=>{const m=$('demoMsg');try{m.textContent='saving notes…';await saveNow();
+  const r=await fetch('api/demo',{method:'POST',body:JSON.stringify({section:[+$('dT0').value||0,+$('dT1').value||0],capo:+$('dCapo').value||0,stem:$('dStem').checked,format:$('dFmt').value,endcard:$('dEnd').checked})});
+  if(r.status===409)m.textContent='a render is already running…';$('bDemo').disabled=true;$('demoOut').innerHTML='';pollDemo()}catch(e){m.textContent=String(e.message||e)}};
 $('bDl').onclick=()=>dl('notes_corrected.json',JSON.stringify({...D,notes},null,1),'application/json');
 $('bTxt').onclick=()=>dl('notes_corrected.txt',notes.map(n=>`${n.t.toFixed(3)}s  ${pn(n.pitch).padEnd(4)} ${n.checked?'confirmed':n.tier==='A'?'A':'B?'}`).join('\n')+'\n','text/plain');
 
 // ---------- start ----------
-(async()=>{try{const r=await fetch('/api/notes',{cache:'no-store'});D=await r.json()}catch(e){D=null}
+// ---- key: estimated from the notes (Krumhansl profiles, sure notes count double); the user can override it ----
+const KPM=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],KPN=[6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+function setKey(v){const minor=v>=12,tn=v%12;TONIC=tn;INKEY=new Set((minor?MINSC:SCALE).map(x=>(x+tn)%12));const nm=NAMES[tn]+(minor?' minor':' major');document.querySelectorAll('.kn').forEach(e=>e.textContent=nm);const o=document.querySelector('#filter option[value=oo]');if(o)o.textContent='only outside '+nm}
+function guessKey(ns){const h=Array(12).fill(0);ns.forEach(n=>h[((n.pitch%12)+12)%12]+=(n.tier==='A'||n.checked)?2:1);let best=[-9,0];
+  for(let v=0;v<24;v++){const pr=v<12?KPM:KPN,tn=v%12,x=h,y=pr.map((_,i)=>pr[(i-tn+12)%12]),mx=x.reduce((a,b)=>a+b)/12,my=y.reduce((a,b)=>a+b)/12;
+    let a=0,bx=0,by=0;for(let i=0;i<12;i++){a+=(x[i]-mx)*(y[i]-my);bx+=(x[i]-mx)**2;by+=(y[i]-my)**2}const c=a/Math.sqrt(bx*by||1);if(c>best[0])best=[c,v]}return best[1]}
+function initKey(){const s=$('keySel');s.innerHTML=[...Array(24).keys()].map(v=>`<option value="${v}">${NAMES[v%12]}${v>=12?' minor':' major'}</option>`).join('');
+  const saved=D.key_override;const v=(saved!=null)?saved:guessKey(notes);s.value=v;$('keyHow').textContent=saved!=null?'(set by you)':'(estimated from the notes)';setKey(v);
+  s.onchange=()=>{const v=+s.value;D.key_override=v;$('keyHow').textContent='(set by you)';setKey(v);draw();renderTable();save()}}
+(async()=>{try{const r=await fetch('api/notes',{cache:'no-store'});D=await r.json()}catch(e){D=null}
   if(!D||!D.notes||!D.notes.length){const r=await fetch('notes_auto.json');D=await r.json()}
-  notes=D.notes;LO=D.lo;HI=D.hi;if(D.instrument){MLO=D.instrument.min_pitch;STR=D.instrument.names.map((n,i)=>[n,D.instrument.open[i]]);MAXF=D.instrument.maxfret}notes.forEach((n,i)=>{if(n.id==null)n.id=i});notes.sort((a,b)=>a.t-b.t||a.pitch-b.pitch);
+  notes=D.notes;LO=D.lo;HI=D.hi;initKey();$('dT0').value=0;$('dT1').value=Math.ceil(Math.max(1,...D.notes.map(n=>n.t))+0.5);if(D.instrument){MLO=D.instrument.min_pitch;STR=D.instrument.names.map((n,i)=>[n,D.instrument.open[i]]);MAXF=D.instrument.maxfret}notes.forEach((n,i)=>{if(n.id==null)n.id=i});notes.sort((a,b)=>a.t-b.t||a.pitch-b.pitch);
   layout();spec.onload=draw;renderTable();renderSel();draw();updTime();setStatus('ready');requestAnimationFrame(frame)})();
 </script></body></html>

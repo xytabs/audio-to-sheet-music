@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Demo video of a transcription: scrolling-free tab (time-proportional) + playhead + a synth of the notes, optionally with the real recording on the left channel.
 usage: make_demo.py NOTES_JSON OUT.mp4 [--section 0 13.5] [--open 55,62,69,76 --names G,D,A,E] [--capo 0] [--maxfret 17]
-                    [--stem audio.mp3] [--cents auto|N] [--key auto|E|F#m] [--title TEXT]
+                    [--stem audio.mp3] [--cents auto|N] [--key auto|E|F#m] [--title TEXT] [--format landscape|shorts] [--no-endcard]
 Defaults: mandolin. Guitar standard tuning: --open 40,45,50,55,59,64 --names E,A,D,G,B,e (--capo N shifts the fret numbers).
-Colours: green = tier A / confirmed, amber = guess (?), red = outside the key (!), grey 'x' = cannot be played on this instrument.
+Colours (no on-screen legend): green = tier A / confirmed, amber = guess (?), red = outside the key (!), grey 'x' = cannot be played on this instrument.
 Run with python (needs numpy, scipy, soundfile, Pillow, ffmpeg)."""
 import argparse, json, os, subprocess, sys
 import numpy as np, soundfile as sf
@@ -13,7 +13,10 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import check_notes as ck
 ap=argparse.ArgumentParser(); ap.add_argument('notes'); ap.add_argument('out'); ap.add_argument('--section',type=float,nargs=2)
 ap.add_argument('--open'); ap.add_argument('--names'); ap.add_argument('--capo',type=int,default=0); ap.add_argument('--maxfret',type=int)
-ap.add_argument('--stem'); ap.add_argument('--cents',default='auto'); ap.add_argument('--key',default='auto'); ap.add_argument('--title'); a=ap.parse_args()
+ap.add_argument('--stem'); ap.add_argument('--cents',default='auto'); ap.add_argument('--key',default='auto'); ap.add_argument('--title')
+ap.add_argument('--format',choices=['landscape','shorts'],default='landscape',help='landscape 1280x720, or shorts = vertical 1080x1920 (YouTube Shorts / Reels / TikTok)')
+ap.add_argument('--brand',default='xytabs',help='name shown on the outro (xytabs is drawn as the xytabs.com logo)'); ap.add_argument('--site',default='xytabs.com',help='website shown on the outro; empty for none')
+ap.add_argument('--no-endcard',action='store_true',help='do not append the animated outro'); a=ap.parse_args()
 d=json.load(open(a.notes)); inst=d.get('instrument',{})
 OPEN=[int(x) for x in a.open.split(',')] if a.open else inst.get('open',[55,62,69,76])          # low -> high
 NAMES_S=a.names.split(',') if a.names else (inst.get('names') or [ck.NAMES[o%12] for o in OPEN]); maxf=a.maxfret or inst.get('maxfret',17)
@@ -40,31 +43,46 @@ def pluck(m,dur=3.0,pos=0.18):
     for i in range(1,nb):
         ext=np.concatenate([[b[i-1][-1] if i>1 else 0.0],b[i-1]]); b[i]=g*0.5*(ext[1:]+ext[:-1])
     y=resample_poly(b.reshape(-1)[:int(dur*sr2)],1,OS); y=sosfilt(butter(2,5500/(SR/2),output='sos'),y); return y/np.max(np.abs(y)+1e-9)
-LEAD=0.7; END=(t1-t0)+2.6; mix=np.zeros(int((END+LEAD)*SR))
+LEAD=0.7; END=(t1-t0)+2.6
+VEND=END                                    # where the picture stops
+if not a.no_endcard and notes:               # the outro starts right as the last note is played; its ring carries on underneath
+    VEND=min(END,max(n['t'] for n in notes)-t0+0.12); END=VEND+2.0
+mix=np.zeros(int((END+LEAD)*SR))
 for n in notes:
-    p=pluck(n['pitch'])*rng.uniform(0.75,1.0); i=int((n['t']-t0+LEAD)*SR); e=min(len(mix),i+len(p)); mix[i:e]+=p[:e-i]
+    p=pluck(n['pitch'])*rng.uniform(0.75,1.0)
+    if n.get('len'): L=int(n['len']*SR); F=int(0.06*SR); p=p[:L+F]*np.r_[np.ones(min(L,len(p))),np.linspace(1,0,F)][:len(p[:L+F])]      # damped when the note ends
+    i=int((n['t']-t0+LEAD)*SR); e=min(len(mix),i+len(p)); mix[i:e]+=p[:e-i]
 mix=mix/np.max(np.abs(mix))*0.6
+if VEND<(t1-t0)+2.6: mix[-int(0.8*SR):]*=np.linspace(1,0,int(0.8*SR))   # let the last note ring out
 if a.stem:
     import librosa
     real,_=librosa.load(a.stem,sr=SR,mono=True,offset=t0,duration=END); real=np.concatenate([np.zeros(int(LEAD*SR)),real]); real=np.pad(real,(0,len(mix)))[:len(mix)]; real=real/np.max(np.abs(real))*0.6
+    if VEND<(t1-t0)+2.6: real[-int(0.8*SR):]*=np.linspace(1,0,int(0.8*SR))
     audio=np.stack([real,mix],1)
 else: audio=mix
+import endcard as ec
+SH=a.format=='shorts'; W,H,FPS=(1080,1920,30) if SH else (1280,720,30); ec.configure(W,H,a.brand,a.site)
+if not a.no_endcard: audio=np.pad(audio,[(0,int(ec.duration()*SR))]+[(0,0)]*(audio.ndim-1))      # silence under the outro
 wav=a.out+'.tmp.wav'; sf.write(wav,audio,SR)
 # ---------- video ----------
-W,H,FPS=1280,720,30; ROWT=4.6; ROWS=3; X0,X1=80,1240; PXS=(X1-X0)/ROWT; SP=24; PAGE=ROWS*ROWT
+# layout: landscape 1280x720, or vertical 1080x1920 for Shorts (bigger type; nothing important in the top ~150 px or bottom ~300 px, where the app's own buttons sit)
+if SH: ROWT,ROWS,X0,X1,SP,OY,ROW0,PITCH,SC=3.4,6,84,1020,28,170,340,215,1.3
+else:  ROWT,ROWS,X0,X1,SP,OY,ROW0,PITCH,SC=4.6,3,80,1240,24,18,95,205,1.0
+PXS=(X1-X0)/ROWT; PAGE=ROWS*ROWT
 F=lambda s,b=False:ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans%s.ttf'%('-Bold' if b else ''),s)
-fT,fN,fS,fB,fH=F(22,True),F(21,True),F(14),F(16,True),F(30,True)
+fT,fN,fS,fB,fH=F(int(22*SC),True),F(int(21*SC),True),F(int(14*SC)),F(int(16*SC),True),F(int(30*SC),True)
 BG=(17,24,39);GRID=(75,85,99);TXT=(229,231,235);MUT=(156,163,175); COL={'ok':(52,211,153),'unc':(251,191,36),'bad':(248,113,113)}
-rowy=[95+r*205 for r in range(ROWS)]
+rowy=[ROW0+r*PITCH for r in range(ROWS)]
 title=a.title or f'strings {" ".join(reversed(NAMES_S))} · {key["name"]}'+(f' · capo {a.capo}' if a.capo else '')
 def frame(t):
     im=Image.new('RGB',(W,H),BG); d=ImageDraw.Draw(im); page=int(max(t,0)//PAGE)
-    d.text((40,18),'Transcription – '+title,font=fT,fill=TXT); d.text((40,50),'fret numbers count from the '+('capo' if a.capo else 'nut')+' (0 = open string) · note names are the sounding pitches · section starts at %.1f s'%t0,font=fS,fill=MUT)
-    d.text((W-40,18),f'{max(t,0)+t0:6.2f} s',font=fH,fill=TXT,anchor='ra')
+    if SH: d.text((40,OY),title,font=fT,fill=TXT)
+    else: d.text((40,18),'Transcription – '+title,font=fT,fill=TXT); d.text((40,50),'fret numbers count from the '+('capo' if a.capo else 'nut')+' (0 = open string) · note names are the sounding pitches · section starts at %.1f s'%t0,font=fS,fill=MUT)
+    d.text((W-40,OY+(52 if SH else 0)),f'{max(t,0)+t0:6.2f} s',font=fH,fill=TXT,anchor='ra')
     cur=None
     for e in ev:
         if e['t']<=t and e['pf']: cur=e
-    if cur and t-cur['t']<0.6: d.text((W-40,50),f"{cur['name']}  ·  {NAMES_S[cur['pf'][0]]} string, fret {cur['pf'][1]}",font=fB,fill=COL[cur['k']],anchor='ra')
+    if cur and t-cur['t']<0.6: d.text(((40,OY+56) if SH else (W-40,50)),f"{cur['name']}  ·  {NAMES_S[cur['pf'][0]]} string, fret {cur['pf'][1]}",font=fB,fill=COL[cur['k']],anchor='la' if SH else 'ra')
     for r in range(ROWS):
         y0=rowy[r]; base=page*PAGE+r*ROWT
         for s in range(ns):
@@ -84,11 +102,11 @@ def frame(t):
                 al=1-age/0.45; rr=13+10*(age/0.45); d.ellipse([x-rr,y-rr,x+rr,y+rr],outline=tuple(int(v*al+BG[i]*(1-al)) for i,v in enumerate(c)),width=3)
             d.rectangle([x-tw/2-3,y-12,x+tw/2+3,y+12],fill=BG); d.text((x,y),lab,font=fN,fill=col,anchor='mm'); lab_y=rowy[r]+(ns-1)*SP+24
         lvl=(lastx.get(r,(-99,1))[1]+1)%2 if x-lastx.get(r,(-99,0))[0]<30 else 0; lastx[r]=(x,lvl)
-        d.text((x,lab_y+lvl*17),e['name']+('?' if e['k']=='unc' else '')+('!' if e['k']=='bad' else ''),font=fS,fill=(MUT if age<0 else (c if age<0.25 else dim)),anchor='mm')
-    ly=H-30; d.ellipse([40,ly-6,52,ly+6],fill=COL['ok']); d.text((58,ly),'sure (estimators agreed / you confirmed)',font=fS,fill=MUT,anchor='lm')
-    d.ellipse([360,ly-6,372,ly+6],fill=COL['unc']); d.text((378,ly),'?  guess',font=fS,fill=MUT,anchor='lm')
-    d.ellipse([480,ly-6,492,ly+6],fill=COL['bad']); d.text((498,ly),f'!  outside {key["name"]} (probably wrong)',font=fS,fill=MUT,anchor='lm')
+        d.text((x,lab_y+lvl*int(17*SC)),e['name']+('?' if e['k']=='unc' else '')+('!' if e['k']=='bad' else ''),font=fS,fill=(MUT if age<0 else (c if age<0.25 else dim)),anchor='mm')
     return im
 p=subprocess.Popen(['ffmpeg','-y','-loglevel','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}','-r',str(FPS),'-i','-','-i',wav,'-c:v','libx264','-pix_fmt','yuv420p','-crf','20','-c:a','aac','-b:a','160k','-shortest',a.out],stdin=subprocess.PIPE)
-for i in range(int((END+LEAD)*FPS)): p.stdin.write(frame(i/FPS-LEAD).tobytes())
+for i in range(int((VEND+LEAD)*FPS)): p.stdin.write(frame(i/FPS-LEAD).tobytes())
+if not a.no_endcard:
+    last=frame(VEND)
+    for i in range(int(ec.duration()*FPS)): p.stdin.write(ec.frame(i/FPS,last).tobytes())
 p.stdin.close(); p.wait(); os.remove(wav); print('wrote',a.out,f'({len(notes)} notes, key {key["name"]}, tuning {cents:+.0f} cents)')
