@@ -40,7 +40,7 @@ def build():
     TF=F(96,True); parts=[('xy',TXT),('tabs',GREEN)] if BRAND=='xytabs' else [(BRAND,TXT)]   # the xytabs.com logo is 'xy' white + 'tabs' green
     S_PARTS=[text_sprite(w,TF,c) for w,c in parts]
     S_SITE=text_sprite(SITE,F(40,True),GREEN) if SITE else None
-    segs=[('Created with the ',F(36),MUT),('audio-to-sheet-music',M(38),GREEN),(' Claude skill',F(36),ORANGE)]     # one line, the skill name stands out
+    segs=[('Created with the ',F(36),MUT),('audio-to-sheet-music',M(38),GREEN),(' Claude skill',F(36),MUT)]     # one line: the skill name is green mono, the rest the same grey sans
     dd=ImageDraw.Draw(Image.new('RGBA',(1,1))); ws=[dd.textlength(t,font=f) for t,f,_ in segs]; tot=int(sum(ws))+16
     im=Image.new('RGBA',(tot,64),(0,0,0,0)); d=ImageDraw.Draw(im); x=8
     for (t,f,c),w in zip(segs,ws): d.text((x,32),t,font=f,fill=c,anchor='lm'); x+=w
