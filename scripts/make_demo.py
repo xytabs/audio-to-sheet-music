@@ -2,6 +2,7 @@
 """Demo video of a transcription: scrolling-free tab (time-proportional) + playhead + a synth of the notes, optionally with the real recording on the left channel.
 usage: make_demo.py NOTES_JSON OUT.mp4 [--section 0 13.5] [--open 55,62,69,76 --names G,D,A,E] [--capo 0] [--maxfret 17]
                     [--stem audio.mp3] [--cents auto|N] [--key auto|E|F#m] [--title TEXT] [--format landscape|shorts] [--no-endcard]
+                    [--sound synth|guitar] [--soundfont file.sf2] [--program 25]
 Defaults: mandolin. Guitar standard tuning: --open 40,45,50,55,59,64 --names E,A,D,G,B,e (--capo N shifts the fret numbers).
 Colours (no on-screen legend): green = tier A / confirmed, amber = guess (?), red = outside the key (!), grey 'x' = cannot be played on this instrument.
 Run with python (needs numpy, scipy, soundfile, Pillow, ffmpeg)."""
@@ -16,6 +17,8 @@ ap.add_argument('--open'); ap.add_argument('--names'); ap.add_argument('--capo',
 ap.add_argument('--stem'); ap.add_argument('--cents',default='auto'); ap.add_argument('--key',default='auto'); ap.add_argument('--title')
 ap.add_argument('--format',choices=['landscape','shorts'],default='landscape',help='landscape 1280x720, or shorts = vertical 1080x1920 (YouTube Shorts / Reels / TikTok)')
 ap.add_argument('--brand',default='xytabs',help='name shown on the outro (xytabs is drawn as the xytabs.com logo)'); ap.add_argument('--site',default='xytabs.com',help='website shown on the outro; empty for none')
+ap.add_argument('--sound',choices=['synth','guitar'],default='synth',help='synth = built-in plucked string; guitar = recorded samples from a SoundFont')
+ap.add_argument('--soundfont',help='.sf2 file for --sound guitar (default: FluidR3_GM)'); ap.add_argument('--program',type=int,default=25,help='General MIDI program: 24 nylon, 25 steel guitar')
 ap.add_argument('--no-endcard',action='store_true',help='do not append the animated outro'); a=ap.parse_args()
 d=json.load(open(a.notes)); inst=d.get('instrument',{})
 OPEN=[int(x) for x in a.open.split(',')] if a.open else inst.get('open',[55,62,69,76])          # low -> high
@@ -48,8 +51,12 @@ VEND=END                                    # where the picture stops
 if not a.no_endcard and notes:               # the outro starts right as the last note is played; its ring carries on underneath
     VEND=min(END,max(n['t'] for n in notes)-t0+0.12); END=VEND+2.0
 mix=np.zeros(int((END+LEAD)*SR))
+if a.sound=='guitar':
+    import sf2guitar
+    sf2guitar.load(a.soundfont or sf2guitar.PATH)
 for n in notes:
-    p=pluck(n['pitch'])*rng.uniform(0.75,1.0)
+    if a.sound=='guitar': p=sf2guitar.note(n['pitch']+cents/100,n.get('len',3.0)+0.1,SR,program=a.program)*n.get('vel',rng.uniform(0.75,1.0))
+    else: p=pluck(n['pitch'])*rng.uniform(0.75,1.0)
     if n.get('len'): L=int(n['len']*SR); F=int(0.06*SR); p=p[:L+F]*np.r_[np.ones(min(L,len(p))),np.linspace(1,0,F)][:len(p[:L+F])]      # damped when the note ends
     i=int((n['t']-t0+LEAD)*SR); e=min(len(mix),i+len(p)); mix[i:e]+=p[:e-i]
 mix=mix/np.max(np.abs(mix))*0.6
