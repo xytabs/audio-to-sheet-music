@@ -23,7 +23,10 @@ def estimate_key(notes):
     res.sort(key=lambda x:-x[0]); r,t,mode,pcs,share=res[0]
     return dict(tonic=t,mode=mode,name=f'{NAMES[t]} {mode}',pcs=sorted(pcs),share=share,corr=float(r),runner_up=f'{NAMES[res[1][1]]} {res[1][2]}',runner_corr=float(res[1][0]),hist=h/h.sum())
 def parse_key(s):
-    minor=s.endswith('m'); tn=s[:-1] if minor else s; t=NAMES.index(tn); sc=MIN if minor else MAJ
+    s=s.strip().replace('♭','b').replace('♯','#'); minor=s.endswith('m') and len(s)>1; tn=s[:-1] if minor else s
+    tn=tn[0].upper()+tn[1:]; FL={'Db':'C#','Eb':'D#','Gb':'F#','Ab':'G#','Bb':'A#'}; tn=FL.get(tn,tn)      # flat names (Eb, Bb, ...) are accepted as their sharp spelling
+    if tn not in NAMES: raise SystemExit(f'--key {s!r}: use a note name like E, F#, Eb, Bb, optionally followed by m for minor (Em, F#m)')
+    t=NAMES.index(tn); sc=MIN if minor else MAJ
     return dict(tonic=t,mode='minor' if minor else 'major',name=f'{tn} {"minor" if minor else "major"}',pcs=sorted((t+x)%12 for x in sc))
 def positions(p,OPEN,maxf): return [(s,p-o) for s,o in enumerate(OPEN) if 0<=p-o<=maxf]
 def min_travel_fingering(ps,OPEN,maxf):
