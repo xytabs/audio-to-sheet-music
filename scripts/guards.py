@@ -64,7 +64,7 @@ def band_db(x,sr,t,pitch,cents=0):
 def octave_low(notes,x,sr,skip=(),cents=0,max_pitch=60,gain_db=5,attack_db=3):
     """R3 (flag only): a LOW note (pitch <= max_pitch) with a real attack whose octave above carries >= gain_db more new energy than its own pitch
     is probably an octave too low. test song A guitar stem: all 7 notes it flags were moved up that octave by the user (it covers only 7 of the 18 notes that needed moving, so it is a hint, not a fix; the real fix is giving --lo/--hi the true register).
-    test song B (mandolin): only 2 such notes (so no real test); the same energy signal on HIGHER notes there was a false alarm 87% of the time, hence the pitch gate."""
+    test song B mandolin: only 2 such notes (so no real test); the same energy signal on HIGHER notes there was a false alarm 87% of the time, hence the pitch gate."""
     out=[]
     for i,n in enumerate(notes):
         if i in skip or n['pitch']>max_pitch: continue
